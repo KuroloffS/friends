@@ -1,3 +1,0 @@
-[functions.hangout]
-# Telegram, the page and the timer each prove who they are inside the function.
-verify_jwt = false

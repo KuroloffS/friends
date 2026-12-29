@@ -1,7 +1,4 @@
-import { API_URL } from "./config.js";
-
 const tg = window.Telegram?.WebApp;
-const code = tg?.initDataUnsafe?.start_param ?? new URLSearchParams(location.search).get("tgWebAppStartParam") ?? "";
 const app = document.getElementById("app");
 const PARTS = ["morning", "afternoon", "evening"];
 
@@ -30,7 +27,10 @@ const asDate = (day) => new Date(`${day}T00:00:00Z`);
 const fmt = (at, options) => new Intl.DateTimeFormat("en-GB", options).format(at);
 const weekday = (day, style = "short") => fmt(asDate(day), { weekday: style, timeZone: "UTC" });
 const shortDate = (day) => fmt(asDate(day), { day: "numeric", month: "short", timeZone: "UTC" });
-const slotName = (s) => `${weekday(s.day, "long")} ${shortDate(s.day)}, ${s.part}`;
+const slotName = (key) => {
+  const [day, part] = key.split("/");
+  return `${weekday(day, "long")} ${shortDate(day)}, ${part}`;
+};
 const clock = (at) => fmt(new Date(at), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: data.timezone });
 const moment = (at) => `${fmt(new Date(at), { weekday: "long", day: "numeric", month: "long", timeZone: data.timezone })} at ${clock(at)}`;
 const nameOf = (id) => (id === data.me ? "You" : data.people.find((p) => p.id === id)?.name ?? "Friend");
@@ -65,15 +65,16 @@ function setChanged(value) {
   else tg?.disableClosingConfirmation?.();
 }
 
-async function call(action, input = {}) {
-  const res = await fetch(`${API_URL}/api`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...input, action, code, initData: tg?.initData ?? "" }),
+/** Ask the bot. Telegram sends along who I am and which hangout this is. */
+function call(action, input = {}) {
+  return new Promise((resolve, reject) => {
+    tg.Serverless.call("hangout", { ...input, action }, (err, result) => {
+      if (!err) resolve(result);
+      else if (err.type === "ENDPOINT_ERROR") reject(new Error(err.message));
+      else if (err.type === "UNAUTHORIZED") reject(new Error("Please reopen this page from Telegram."));
+      else reject(new Error("That didn't go through. Check your connection and try again."));
+    });
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error);
-  return body;
 }
 
 function takeMine() {
@@ -97,7 +98,7 @@ async function act(action, input, done) {
     if (done) toast(done);
     return true;
   } catch (e) {
-    toast(e instanceof TypeError ? "No connection. Your choices are still here, so try again." : e.message);
+    toast(e.message);
     return false;
   } finally {
     busy = false;
@@ -153,7 +154,7 @@ function drawSetup() {
         el("div", {}, el("label", { for: "min" }, "Fewest people"), min))),
     bar("Ask the group", () => {
       Object.assign(setup, { title: title.value, min: min.value, hours: hours.value });
-      act("setup", { dates: [...setup.dates], title: title.value, minPeople: Number(min.value), hours: Number(hours.value) }, "I've asked the group.");
+      act("setup", { days: [...setup.dates], title: title.value, minPeople: Number(min.value), hours: Number(hours.value) }, "I've asked the group.");
     }, !setup.dates.size),
   ];
 }
@@ -167,17 +168,17 @@ function timeGrid() {
       el("span", { class: "day" }, weekday(day), el("small", {}, shortDate(day))),
       PARTS.map((part) => {
         const s = byKey.get(`${day}/${part}`);
-        if (!s) return el("span", { class: "gone", "aria-label": `${slotName({ day, part })} is too soon` }, "–");
+        if (!s) return el("span", { class: "gone", "aria-label": `${slotName(`${day}/${part}`)} is too soon` }, "–");
         const count = () => s.free.filter((id) => id !== data.me).length + (mine.free.has(s.key) ? 1 : 0);
         const label = () => (count() ? `${count()} free` : "");
         const everyone = Math.max(1, data.people.length);
         return el("button", {
           class: "cell", type: "button", share: count() / everyone, "aria-pressed": String(mine.free.has(s.key)),
-          "aria-label": `${slotName(s)}, ${count()} free`,
+          "aria-label": `${slotName(s.key)}, ${count()} free`,
           on: (e) => {
             mine.free.has(s.key) ? mine.free.delete(s.key) : mine.free.add(s.key);
             e.currentTarget.setAttribute("aria-pressed", String(mine.free.has(s.key)));
-            e.currentTarget.setAttribute("aria-label", `${slotName(s)}, ${count()} free`);
+            e.currentTarget.setAttribute("aria-label", `${slotName(s.key)}, ${count()} free`);
             e.currentTarget.textContent = label();
             setChanged(true);
           },
@@ -235,14 +236,14 @@ function drawOpen() {
               setChanged(true);
             },
           }, el("span", { class: "mark", "aria-hidden": "true" }, "✓"),
-            el("span", {}, p.name, el("br"), el("span", { class: "quiet" }, others.length ? `Liked by ${names(others)}` : `Suggested by ${p.addedBy === data.me ? "you" : p.addedByName}`))),
+            el("span", {}, p.name, el("br"), el("span", { class: "quiet" }, others.length ? `Liked by ${names(others)}` : `Suggested by ${p.by.id === data.me ? "you" : p.by.name}`))),
           mapButton(p));
       }),
       placeForm()),
     el("section", {},
       el("h2", {}, "So far"),
       el("p", {}, data.people.length ? `Answered: ${names(data.people.map((p) => p.id))}` : "Nobody has answered yet."),
-      best.map((s) => el("p", {}, el("strong", {}, slotName(s)), el("br"), el("span", { class: "quiet" }, `Free: ${names(s.free)}`))),
+      best.map((s) => el("p", {}, el("strong", {}, slotName(s.key)), el("br"), el("span", { class: "quiet" }, `Free: ${names(s.free)}`))),
       data.isCreator && el("div", { class: "actions" },
         el("button", {
           class: "link", type: "button",
@@ -261,8 +262,8 @@ const cancelButton = () => el("button", {
 
 function drawTie() {
   const isTime = data.tie.kind === "time";
-  const label = (c) => (isTime ? slotName(data.slots.find((s) => s.key === c)) : data.places.find((p) => String(p.id) === c).name);
-  const detail = (c) => names(isTime ? data.slots.find((s) => s.key === c).free : data.places.find((p) => String(p.id) === c).likes);
+  const label = (c) => (isTime ? slotName(c) : data.places.find((p) => p.id === c).name);
+  const detail = (c) => names(isTime ? data.slots.find((s) => s.key === c).free : data.places.find((p) => p.id === c).likes);
   let choice = null;
   const heading = isTime ? "These times suit the same number of people" : "These places are equally popular";
   const list = el("div", { role: data.isCreator ? "radiogroup" : "list", "aria-label": heading }, data.tie.choices.map((c) => {
@@ -280,7 +281,7 @@ function drawTie() {
   return [
     el("h1", {}, data.title),
     el("p", { class: "quiet" }, `${data.isCreator ? "Choose one" : `${data.creatorName} is choosing`}. After ${moment(data.tiebreakUntil)} the ${isTime ? "earliest time" : "first suggestion"} wins.`),
-    !isTime && el("p", {}, `The time is ${slotName(data.final)}.`),
+    !isTime && el("p", {}, `The time is ${slotName(data.slot)}.`),
     el("section", {}, el("h2", {}, heading), list),
     data.isCreator && el("div", { class: "actions" }, cancelButton()),
     data.isCreator && bar("Choose this one", () => act("breakTie", { choice }, "Chosen."), true),
@@ -303,24 +304,24 @@ function drawShort() {
 
 function calendarUrl(place) {
   const stamp = (at) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
-  const end = new Date(data.final.meetAt).getTime() + 3 * 3600_000;
-  const q = new URLSearchParams({ action: "TEMPLATE", text: data.title, dates: `${stamp(data.final.meetAt)}/${stamp(end)}` });
+  const end = new Date(data.meetAt).getTime() + 3 * 3600_000;
+  const q = new URLSearchParams({ action: "TEMPLATE", text: data.title, dates: `${stamp(data.meetAt)}/${stamp(end)}` });
   if (place) q.set("location", place.name);
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
 function drawFinal() {
-  const place = data.places.find((p) => p.id === data.final.placeId);
+  const place = data.places.find((p) => p.id === data.placeId);
   const me = data.people.find((p) => p.id === data.me);
   const coming = data.people.filter((p) => p.coming).map((p) => p.id);
-  const past = new Date(data.final.meetAt) <= new Date();
-  const time = el("input", { id: "time", type: "time", value: clock(data.final.meetAt) });
+  const past = new Date(data.meetAt) <= new Date();
+  const time = el("input", { id: "time", type: "time", value: clock(data.meetAt) });
   const where = el("select", { id: "where" }, el("option", { value: "" }, "No place yet"),
-    data.places.map((p) => el("option", { value: p.id, selected: p.id === data.final.placeId }, p.name)));
+    data.places.map((p) => el("option", { value: p.id, selected: p.id === data.placeId }, p.name)));
   return [
     el("h1", {}, data.title),
     el("section", {},
-      el("p", { class: "when" }, moment(data.final.meetAt)),
+      el("p", { class: "when" }, moment(data.meetAt)),
       el("div", { class: "row" }, el("span", { class: "grow" }, place ? place.name : "No place yet"), place && mapButton(place)),
       el("p", {}, coming.length ? `Coming: ${names(coming)}` : "Nobody has said they are coming."),
       !past && el("a", { class: "link", href: calendarUrl(place), on: openLink(calendarUrl(place)) }, "Add to Google Calendar")),
@@ -330,7 +331,7 @@ function drawFinal() {
       el("div", { class: "two" },
         el("div", {}, el("label", { for: "time" }, "Meeting time"), time),
         el("div", {}, el("label", { for: "where" }, "Place"), where)),
-      el("button", { class: "second", type: "button", on: () => act("adjust", { time: time.value, placeId: where.value || null }, "The plan is up to date.") }, "Save and tell the group"),
+      el("button", { class: "second", type: "button", on: () => act("adjust", { time: time.value, placeId: Number(where.value) || null }, "The plan is up to date.") }, "Save and tell the group"),
       el("div", { class: "actions" }, cancelButton())),
     !past && bar(me?.coming ? "I can't come any more" : "I'm coming", () => act("rsvp", { coming: !me?.coming }, me?.coming ? "Marked as not coming." : "See you there!")),
   ];
@@ -352,7 +353,7 @@ async function start() {
   tg?.onEvent?.("themeChanged", scheme);
   tg?.ready?.();
   tg?.expand?.();
-  if (!tg?.initData || !code) {
+  if (!tg?.initDataUnsafe?.start_param) {
     app.replaceChildren(el("h1", {}, "Open this from Telegram"), el("p", {}, "Send /hangout in your group, then tap the button under the bot's message."));
     return;
   }
@@ -362,7 +363,7 @@ async function start() {
     draw();
   } catch (e) {
     app.replaceChildren(
-      el("h1", {}, "This didn't load"), el("p", {}, e instanceof TypeError ? "Check your connection." : e.message),
+      el("h1", {}, "This didn't load"), el("p", {}, e.message),
       el("button", { class: "second", type: "button", on: start }, "Try again"));
   }
 }

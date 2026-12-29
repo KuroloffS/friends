@@ -2,10 +2,10 @@
   "name": "friends-hangout-bot",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": ">=22.13" },
   "scripts": {
-    "test": "node --test --test-concurrency=1 'test/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "test": "node --test 'test/*.test.js'",
+    "deploy": "npm test && tgcloud push"
   },
-  "devDependencies": { "@types/node": "^22.0.0", "postgres": "3.4.7", "typescript": "^5.9.0" }
+  "devDependencies": { "@tgcloud/cli": "0.3.0", "sdk": "file:test/sdk" }
 }
