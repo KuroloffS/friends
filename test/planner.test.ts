@@ -158,6 +158,17 @@ test("forged or old sign-ins and wrong secrets are refused", async () => {
   assert.equal((await w.post("tick", {})).status, 401);
 });
 
+test("connecting tells Telegram where to send messages, and only our timer's secret can do it", async () => {
+  assert.equal((await w.post("connect", {})).status, 401);
+  const r = await w.post("connect", {}, { "x-cron-secret": "cron" });
+  assert.equal(r.data.username, "test_bot");
+  assert.equal(w.last("setWebhook").body.url, "https://fn.test/hangout/telegram");
+  assert.equal(w.last("setWebhook").body.secret_token, "hook");
+  const [s] = await w.sql`select * from hangout.settings`;
+  assert.equal(s.bot_username, "test_bot");
+  assert.notEqual(s.cron_secret, s.webhook_secret);
+});
+
 test("a repeated update makes one hangout, and other bots' commands are ignored", async () => {
   await w.command(ali, "/hangout", 7);
   await w.command(ali, "/hangout", 7);

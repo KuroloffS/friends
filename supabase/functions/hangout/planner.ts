@@ -6,8 +6,10 @@ import { fullName, sameText, TelegramError, verifyInitData, type Telegram } from
 export type Config = {
   sql: Sql; tg: Telegram; now: () => Date;
   botToken: string; botUsername: string; webhookSecret: string; cronSecret: string;
-  /** The page's Telegram link, such as https://t.me/my_bot/plan */
-  appLink: string;
+  /** The page's short name in BotFather, the last part of https://t.me/my_bot/plan */
+  appName: string;
+  /** The public address of this function */
+  functionUrl: string;
   /** The web address the page is served from, such as https://name.github.io */
   webOrigin: string;
   timezone: string;
@@ -299,7 +301,7 @@ export function createPlanner(cfg: Config) {
   }
 
   const cardButton = (h: Hangout, label: string | null) =>
-    label ? { text: label, url: `${cfg.appLink}?startapp=${h.code}` } : undefined;
+    label ? { text: label, url: `https://t.me/${cfg.botUsername}/${cfg.appName}?startapp=${h.code}` } : undefined;
 
   /** Send everything waiting, then bring changed cards up to date. */
   async function flush() {
@@ -392,6 +394,17 @@ export function createPlanner(cfg: Config) {
     await flush();
   }
 
+  /** Run once after the bot's token is saved, and again if the token changes. */
+  async function connect() {
+    const me = await tg("getMe", {});
+    await sql`update hangout.settings set bot_username = ${me.username}`;
+    await tg("setWebhook", {
+      url: `${cfg.functionUrl}/telegram`, secret_token: cfg.webhookSecret, allowed_updates: ["message", "my_chat_member"],
+    });
+    await tg("setMyCommands", { commands: [{ command: "hangout", description: "Plan a hangout" }] });
+    return me.username;
+  }
+
   // ---------- Web entry point ----------
 
   async function handle(req: Request): Promise<Response> {
@@ -412,8 +425,9 @@ export function createPlanner(cfg: Config) {
         await webhook(await req.json());
         return json({});
       }
-      if (path === "tick") {
+      if (path === "tick" || path === "connect") {
         if (!sameText(req.headers.get("x-cron-secret") ?? "", cfg.cronSecret)) return json({}, 401);
+        if (path === "connect") return json({ username: await connect() });
         await tick();
         return json({});
       }

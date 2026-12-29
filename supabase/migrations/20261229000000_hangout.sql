@@ -2,6 +2,15 @@
 create schema if not exists hangout;
 revoke all on schema hangout from public;
 
+-- One row. The two secrets prove that calls come from Telegram and from our timer.
+create table hangout.settings (
+  only_row boolean primary key default true check (only_row),
+  bot_username text,
+  webhook_secret text not null default encode(extensions.gen_random_bytes(32), 'hex'),
+  cron_secret text not null default encode(extensions.gen_random_bytes(32), 'hex')
+);
+insert into hangout.settings default values;
+
 create table hangout.hangouts (
   id bigint generated always as identity primary key,
   code text not null unique,
@@ -76,6 +85,7 @@ create table hangout.outbox (
   next_try timestamptz not null default now()
 );
 
+alter table hangout.settings enable row level security;
 alter table hangout.hangouts enable row level security;
 alter table hangout.people enable row level security;
 alter table hangout.free_slots enable row level security;

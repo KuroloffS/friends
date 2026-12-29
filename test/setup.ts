@@ -12,6 +12,8 @@ export async function world() {
   const url = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/hangout_test";
   if (!/_test$/.test(new URL(url).pathname)) throw new Error("The test database name must end in _test, because its data is erased.");
   const sql = postgres(url, { prepare: false, max: 5, onnotice: () => {} });
+  await sql`create schema if not exists extensions`;
+  await sql`create extension if not exists pgcrypto schema extensions`;
   await sql`drop schema if exists hangout cascade`;
   await sql.unsafe(readFileSync(new URL("../supabase/migrations/20261229000000_hangout.sql", import.meta.url), "utf8"));
 
@@ -20,12 +22,12 @@ export async function world() {
   let messageId = 100;
   const planner = createPlanner({
     sql, now: () => state.now, botToken: TOKEN, botUsername: "test_bot", webhookSecret: "hook", cronSecret: "cron",
-    appLink: "https://t.me/test_bot/plan", webOrigin: "https://example.test", timezone: "Asia/Tashkent",
+    appName: "plan", functionUrl: "https://fn.test/hangout", webOrigin: "https://example.test", timezone: "Asia/Tashkent",
     tg: async (method, body) => {
       const error = state.fail?.(method);
       if (error) throw error;
       sent.push({ method, body });
-      return { message_id: ++messageId };
+      return { message_id: ++messageId, username: "test_bot" };
     },
   });
   const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
