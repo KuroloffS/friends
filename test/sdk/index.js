@@ -15,10 +15,18 @@ export function reset(ddl) {
 
 // Give way before each query, as the real database does, so that races can happen in tests.
 const pause = () => new Promise((r) => setImmediate(r));
+const query = (sql, params, writing) => {
+  if (!writing && !/^\s*SELECT/i.test(sql)) throw new Error('Read query looks like a write one'); // the platform refuses it too
+  return sqlite.prepare(sql).all(params);
+};
 export const db = {
-  async run(sql, params = {}) { await pause(); return { rowsAffected: Number(sqlite.prepare(sql).run(params).changes) }; },
-  async get(sql, params = {}) { await pause(); return sqlite.prepare(sql).get(params) ?? null; },
-  async all(sql, params = {}) { await pause(); return sqlite.prepare(sql).all(params); },
+  async run(sql, params = {}) {
+    await pause();
+    const rows = query(sql, params, true);
+    return { rows, rowsAffected: Number(sqlite.prepare('SELECT changes() AS n').get().n) };
+  },
+  async get(sql, params = {}) { await pause(); return query(sql, params)[0] ?? null; },
+  async all(sql, params = {}) { await pause(); return query(sql, params); },
 };
 
 export class BotApiError extends Error {

@@ -5,12 +5,12 @@ const read = (row) => row && { id: row.id, rev: row.rev, chatId: row.chat_id, co
 
 /** Save a new hangout. Returns its id, or null if this message already started one. */
 export async function create(chatId, messageId, h) {
-  const row = await db.get(
+  const saved = await db.run(
     `INSERT INTO hangouts (code, chat_id, message_id, rev, due_at, data)
      VALUES (lower(hex(randomblob(12))), :chat, :message, 0, :due, :data)
      ON CONFLICT (chat_id, message_id) DO NOTHING RETURNING id`,
     { ':chat': chatId, ':message': messageId, ':due': nextDue(h), ':data': JSON.stringify(h) });
-  return row?.id ?? null;
+  return saved.rows[0]?.id ?? null;
 }
 
 export const byId = async (id) => read(await db.get('SELECT * FROM hangouts WHERE id = :id', { ':id': id }));
