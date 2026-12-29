@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
+  // The page that opens inside Telegram. It has no build step.
+  "static": { "source": "web" },
+  // Closes answers, settles ties and sends reminders.
+  "schedules": { "tick": { "task": "tick", "cron": "*/5 * * * *" } }
+}
